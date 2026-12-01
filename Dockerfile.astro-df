@@ -12,6 +12,16 @@ ENV PUBLIC_BASE_URL=$PUBLIC_BASE_URL
 
 # Install deps and build
 RUN npm ci
+
+# The native x64 build of Astro's Rust compiler needs AVX2 (Haswell+), which
+# our Dell R720 build hosts (Sandy/Ivy Bridge Xeons) lack: it dies with
+# "Illegal instruction" (exit 132). Swap it for the WebAssembly build, which
+# the binding's loader falls back to when no native binary is installed.
+# Install first, then remove: `npm install` re-adds the native package.
+RUN COMPILER_VERSION=$(node -p "require('@astrojs/compiler-binding/package.json').version") \
+ && npm install --no-save --force "@astrojs/compiler-binding-wasm32-wasi@${COMPILER_VERSION}" \
+ && rm -rf node_modules/@astrojs/compiler-binding-linux-x64-gnu
+
 RUN npm run build -- --config astro.config.prod.ts
 RUN npm prune --omit=dev
 
@@ -19,6 +29,9 @@ FROM node:24.12.0-trixie-slim AS runtime
 
 WORKDIR /app
 
+# ARGs are scoped per stage, so they must be redeclared here
+ARG PUBLIC_API_BASE_URL
+ARG PUBLIC_BASE_URL
 ENV PUBLIC_API_BASE_URL=$PUBLIC_API_BASE_URL
 ENV PUBLIC_BASE_URL=$PUBLIC_BASE_URL
 ENV NODE_ENV=production
